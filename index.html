@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GNSS Acquisition Quality Pipeline</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --blue:#185FA5;--bl:#E6F1FB;--bld:#0C447C;
+  --green:#3B6D11;--gl:#EAF3DE;
+  --amber:#854F0B;--al:#FAEEDA;
+  --red:#A32D2D;--rl:#FCEBEB;
+  --teal:#0F6E56;
+  --bg:#fff;--bg2:#f5f5f3;--bg3:#ebebea;
+  --txt:#1a1a18;--txt2:#666;--txt3:#999;
+  --brd:rgba(0,0,0,.11);--r:9px;--sh:0 1px 4px rgba(0,0,0,.07)
+}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#1c1c1a;--bg2:#252523;--bg3:#2e2e2b;--txt:#e8e8e4;--txt2:#9b9b97;--txt3:#6b6b67;--brd:rgba(255,255,255,.1);--sh:0 1px 4px rgba(0,0,0,.3)}
+}
+html,body{height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px;background:var(--bg);color:var(--txt)}
+.app{height:100vh;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:12px;padding:10px 18px;border-bottom:1px solid var(--brd);background:var(--bg);flex-shrink:0;flex-wrap:wrap}
+.top-logo{width:34px;height:34px;border-radius:8px;background:var(--bl);color:var(--blue);display:grid;place-items:center;font-size:15px;font-weight:800;flex-shrink:0}
+.top-title{font-size:14px;font-weight:700;color:var(--txt)}
+.top-sub{font-size:11px;color:var(--txt2);margin-top:1px}
+.top-r{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.body{display:flex;flex:1;min-height:0}
+.side{width:220px;flex-shrink:0;background:var(--bg2);border-right:1px solid var(--brd);overflow-y:auto;padding:10px 8px}
+.nav{padding:7px 10px;border-radius:7px;color:var(--txt2);cursor:pointer;font-size:12px;display:flex;align-items:center;gap:7px;margin-bottom:2px;transition:all .12s}
+.nav:hover,.nav.on{background:var(--bl);color:var(--blue);font-weight:600}
+.nav svg{width:15px;height:15px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}
+.side-lbl{font-size:10px;font-weight:700;letter-spacing:.07em;color:var(--txt3);text-transform:uppercase;padding:8px 10px 4px}
+.sess-item{padding:7px 9px;border-radius:7px;cursor:pointer;border:0.5px solid transparent;margin-bottom:3px;transition:all .12s}
+.sess-item:hover{background:var(--bg3)}
+.sess-item.sel{background:var(--bl);border-color:var(--blue)}
+.sess-id{font-size:11px;font-weight:600;color:var(--txt);font-family:monospace}
+.sess-meta{font-size:10px;color:var(--txt2);margin-top:1px}
+.content{flex:1;overflow-y:auto;padding:18px}
+.panel{display:none}.panel.on{display:block}
+.card{background:var(--bg);border:0.5px solid var(--brd);border-radius:var(--r);padding:14px 16px;margin-bottom:12px;box-shadow:var(--sh)}
+.card-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:11px;padding-bottom:9px;border-bottom:0.5px solid var(--brd)}
+.card-hl{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--txt)}
+.section-hd{display:flex;align-items:center;gap:8px;margin-bottom:10px;padding-bottom:7px;border-bottom:0.5px solid var(--brd);margin-top:18px}
+.sec-num{width:22px;height:22px;border-radius:50%;background:var(--bl);color:var(--blue);font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.sec-ttl{font-size:14px;font-weight:600;color:var(--txt);flex:1}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:9px}
+.field label{font-size:11px;color:var(--txt2);font-weight:600}
+.field input,.field select,.field textarea{font-size:13px;font-family:inherit;background:var(--bg);color:var(--txt);border:0.5px solid var(--brd);border-radius:7px;padding:7px 10px;width:100%}
+.field textarea{min-height:160px;font-family:monospace;font-size:12px;line-height:1.5;resize:vertical}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:12px}
+.btn{border:0.5px solid var(--brd);background:var(--bg);border-radius:7px;padding:6px 12px;cursor:pointer;color:var(--txt2);font:12px inherit;display:inline-flex;align-items:center;gap:5px;transition:background .12s;white-space:nowrap}
+.btn:hover{background:var(--bg2)}.btn:disabled{opacity:.4;cursor:not-allowed}
+.primary{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}.primary:hover{opacity:.9;background:var(--blue)}
+.btn-sm{padding:4px 9px;font-size:11px}
+.badge{display:inline-flex;align-items:center;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700}
+.bb{background:var(--bl);color:var(--bld)}.bg{background:var(--gl);color:var(--green)}.ba{background:var(--al);color:var(--amber)}.br{background:var(--rl);color:var(--red)}.bx{background:var(--bg2);color:var(--txt2)}
+.kpi{background:var(--bg2);border-radius:var(--r);padding:11px 13px}
+.kpi-l{font-size:11px;color:var(--txt2)}.kpi-v{font-size:20px;font-weight:800;margin-top:2px}.kpi-u{font-size:11px;font-weight:400;color:var(--txt2)}.kpi-t{font-size:10px;color:var(--txt2);margin-top:2px}
+.callout{border-left:3px solid var(--blue);background:var(--bg2);padding:9px 13px;border-radius:0 7px 7px 0;margin:9px 0;line-height:1.65;color:var(--txt2);font-size:12px}
+.callout b{color:var(--txt)}.ok{border-left-color:var(--green)}.warn{border-left-color:var(--amber)}
+.map-wrap{position:relative;border-radius:var(--r);overflow:hidden;border:0.5px solid var(--brd)}
+#map{height:460px}
+.map-ov{position:absolute;z-index:1000;background:var(--bg);border:0.5px solid var(--brd);border-radius:7px;padding:9px 11px;box-shadow:var(--sh);font-size:11px}
+.leg-r{display:flex;align-items:center;gap:5px;margin-bottom:3px;color:var(--txt2)}
+.lsw{width:13px;height:4px;border-radius:2px;display:inline-block;flex-shrink:0}
+.lci{width:9px;height:9px;border-radius:50%;display:inline-block;flex-shrink:0}
+.layer-btns{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:9px}
+.lb{padding:4px 10px;border:0.5px solid var(--brd);background:var(--bg);border-radius:7px;font-size:11px;cursor:pointer;color:var(--txt2);font-family:inherit;display:inline-flex;align-items:center;gap:3px}
+.lb.on{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:700}
+.cw{position:relative;width:100%}
+.log-box{font-family:monospace;font-size:11px;max-height:60vh;overflow-y:auto}
+.log-l{display:flex;gap:8px;padding:3px 0;border-bottom:0.5px solid var(--brd);font-size:11px}
+.log-l:last-child{border-bottom:none}
+.log-t{color:var(--txt3);min-width:52px}
+.report-page{background:var(--bg);max-width:820px;margin:0 auto;font-size:13.5px;line-height:1.8;color:var(--txt)}
+.report-cover{text-align:center;padding:3rem 2rem 2rem;border-bottom:2px solid var(--blue);margin-bottom:2rem}
+.rep-logo{font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--blue);text-transform:uppercase;margin-bottom:.5rem}
+.rep-title{font-size:26px;font-weight:500;color:var(--txt);margin-bottom:.3rem}
+.rep-client{font-size:15px;color:var(--txt2);margin-bottom:.2rem}
+.rep-date{font-size:13px;color:var(--txt3)}
+.rep-h1{font-size:20px;font-weight:600;margin:2rem 0 .5rem;padding-bottom:.4rem;border-bottom:1.5px solid var(--blue);color:var(--txt)}
+.rep-h2{font-size:16px;font-weight:600;margin:1.5rem 0 .4rem;color:var(--txt)}
+.rep-h3{font-size:14px;font-weight:600;margin:1.25rem 0 .3rem;color:var(--txt);font-style:italic}
+.rep-p{margin-bottom:.75rem;font-size:13.5px;line-height:1.8;color:var(--txt2)}
+.rep-fig{border:0.5px solid var(--brd);border-radius:var(--r);overflow:hidden;margin:1rem 0}
+.rep-fig-cap{font-size:11px;color:var(--txt3);font-style:italic;padding:.375rem .75rem;background:var(--bg2);border-top:0.5px solid var(--brd)}
+.rep-table{width:100%;border-collapse:collapse;font-size:13px;margin:.75rem 0}
+.rep-table th{text-align:left;padding:7px 12px;font-weight:600;background:var(--bg2);border-bottom:0.5px solid var(--brd);color:var(--txt2)}
+.rep-table td{padding:7px 12px;border-bottom:0.5px solid var(--brd)}
+.rep-table tr:last-child td{border:none}
+.rep-bullets{padding-left:1.25rem;margin:.5rem 0 .75rem;color:var(--txt2)}
+.rep-bullets li{margin-bottom:.25rem}
+.rep-footer{margin-top:3rem;padding-top:1.5rem;border-top:1px solid var(--brd);text-align:center;font-size:12px;color:var(--txt3)}
+.spinner{width:13px;height:13px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media print{.side,.top,.no-print{display:none!important}.content{padding:0}.report-page{max-width:100%}.card{box-shadow:none;border:none}}
+</style>
+</head>
+<body>
+<div class="app">
+
+<div class="top">
+  <div class="top-logo">QA</div>
+  <div>
+    <div class="top-title">GNSS Acquisition Quality Pipeline</div>
+    <div class="top-sub">Mobile Mapping QA Demo · Paste processor emails → Parse → Generate customer report</div>
+  </div>
+  <div class="top-r">
+    <span class="badge bx" id="countBadge">0 sessions</span>
+    <button class="btn" onclick="go('settings')">⚙ Settings</button>
+    <button class="btn primary" id="runBtn" onclick="runPipeline()" disabled>▶ Run pipeline</button>
+  </div>
+</div>
+
+<div class="body">
+<aside class="side">
+  <div class="nav on" data-p="input" onclick="go('input')">
+    <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M8 12h8M12 8v8"/></svg>1. Input emails
+  </div>
+  <div class="nav" data-p="sessions" onclick="go('sessions')">
+    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="3" rx="1"/><rect x="3" y="10.5" width="18" height="3" rx="1"/><rect x="3" y="17" width="12" height="3" rx="1"/></svg>2. Sessions
+  </div>
+  <div class="nav" data-p="mapv" onclick="go('mapv')">
+    <svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/><circle cx="12" cy="9" r="2.5"/></svg>3. Map
+  </div>
+  <div class="nav" data-p="report" onclick="go('report')">
+    <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h4"/></svg>4. Customer report
+  </div>
+  <div class="nav" data-p="settings" onclick="go('settings')">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings
+  </div>
+  <div class="nav" data-p="logp" onclick="go('logp')">
+    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/></svg>Log
+  </div>
+  <div class="side-lbl">Sessions <span id="sc"></span></div>
+  <div id="sideList"><div style="font-size:11px;color:var(--txt3);padding:4px 10px">No sessions yet.</div></div>
+</aside>
+
+<main class="content">
+
+<div id="p-input" class="panel on">
+  <div class="card">
+    <div class="card-hd">
+      <div class="card-hl">Paste PositionProcessing emails</div>
+      <div style="display:flex;gap:6px">
+        <button class="btn btn-sm" onclick="loadSample()">★ Load synthetic sample sessions</button>
+        <button class="btn btn-sm" onclick="document.getElementById('emailBox').value=''">✕ Clear</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Paste one or multiple processor emails — all sessions detected automatically</label>
+      <textarea id="emailBox" placeholder="Paste PositionProcessing emails here...&#10;&#10;Multiple sessions can be pasted together.&#10;&#10;Fields extracted automatically:&#10;• Session ID, project, date, operator, vehicle, frame&#10;• DRMS 68% / 95% / 99% [m]&#10;• StdH 68% / 95% / 99% [m]&#10;• PDOP 68% / 95% / 99%&#10;• Ambiguity status (Fixed integer / Noisy float / Converged float / Converging / DGPS)&#10;• GNSS constellations (GPS / GLONASS / Galileo / BeiDou)&#10;• Reference stations used&#10;• Frames total and rejected"></textarea>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn primary" onclick="parseEmails()">⚙ Parse emails</button>
+      <span id="parseMsg" style="font-size:12px;color:var(--txt2)"></span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-hd"><div class="card-hl">Report settings</div></div>
+    <div class="g2">
+      <div class="field"><label>Client / agency</label><input id="clientName" value="Sample DOT Agency"></div>
+      <div class="field"><label>Report date</label><input id="reportDate" value="May 2026"></div>
+    </div>
+    <div class="g2">
+      <div class="field"><label>Map tile</label>
+        <select id="mapTile">
+          <option value="carto-light">Carto Light</option>
+          <option value="carto-dark">Carto Dark</option>
+          <option value="osm">OpenStreetMap</option>
+        </select>
+      </div>
+      <div class="field"><label>Route line width</label>
+        <select id="lineW"><option value="4">Thin 4px</option><option value="5" selected>Normal 5px</option><option value="7">Thick 7px</option></select>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="p-sessions" class="panel">
+  <div id="noSess" style="text-align:center;padding:3rem;color:var(--txt2)">
+    <div style="font-size:36px">📋</div>
+    <p style="margin-top:12px;font-size:14px;font-weight:600">No sessions parsed yet</p>
+    <button class="btn primary" style="margin-top:12px" onclick="loadSample();parseEmails()">★ Load &amp; parse sample</button>
+  </div>
+  <div id="sessContent" style="display:none">
+    <div class="g4" id="kpiRow"></div>
+    <div class="card">
+      <div class="card-hd">
+        <div class="card-hl">Sessions</div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm" onclick="selAll()">✓ Select all</button>
+          <button class="btn btn-sm primary" onclick="runPipeline()">▶ Run pipeline</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto" id="sessTable"></div>
+    </div>
+  </div>
+</div>
+
+<div id="p-mapv" class="panel">
+  <div id="noMap" style="text-align:center;padding:3rem;color:var(--txt2)">
+    <div style="font-size:36px">🗺</div>
+    <p style="margin-top:12px;font-size:14px;font-weight:600">Run the pipeline to generate the map</p>
+  </div>
+  <div id="mapContent" style="display:none">
+    <div class="layer-btns">
+      <span style="font-size:12px;color:var(--txt2);align-self:center">Layer:</span>
+      <button class="lb on" id="lb-pdop" onclick="setLayer('pdop')">PDOP quality</button>
+      <button class="lb" id="lb-sat" onclick="setLayer('sat')">Satellite count</button>
+      <button class="lb" id="lb-drms" onclick="setLayer('drms')">DRMS accuracy</button>
+      <button class="lb" id="lb-amb" onclick="setLayer('amb')">Ambiguity</button>
+      <button class="lb" id="lb-degrad" onclick="setLayer('degrad')">GNSS degradation</button>
+      <label style="margin-left:auto;font-size:12px;color:var(--txt2);display:flex;align-items:center;gap:5px;cursor:pointer">
+        <input type="checkbox" id="showRef" checked onchange="toggleRef()"> Ref stations
+      </label>
+    </div>
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div class="map-ov" style="top:10px;right:10px;min-width:170px">
+        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;padding-bottom:4px;border-bottom:0.5px solid var(--brd)" id="legTitle">PDOP quality</div>
+        <div id="legBody"></div>
+      </div>
+      <div class="map-ov" style="bottom:10px;left:10px;min-width:155px">
+        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;color:var(--txt2)">Click route segment</div>
+        <div id="mapInfo" style="color:var(--txt2)">Click any segment for details</div>
+      </div>
+    </div>
+    <p style="font-size:10px;color:var(--txt3);font-style:italic;margin-top:5px;text-align:center" id="mapFig"></p>
+  </div>
+</div>
+
+<div id="p-report" class="panel">
+  <div id="noReport" style="text-align:center;padding:3rem;color:var(--txt2)">
+    <div style="font-size:36px">📄</div>
+    <p style="margin-top:12px;font-size:14px;font-weight:600">Run the pipeline to generate the report</p>
+  </div>
+  <div id="reportWrap" style="display:none">
+    <div class="no-print" style="display:flex;gap:8px;margin-bottom:14px;align-items:center;flex-wrap:wrap">
+      <button class="btn btn-sm" onclick="window.print()">🖨 Print / Save PDF</button>
+      <button class="btn btn-sm primary" id="aiBtn" onclick="genAI()">✦ Generate AI narrative</button>
+      <span style="font-size:11px;color:var(--txt2)">AI fills the prose sections automatically using your API key</span>
+    </div>
+    <div id="reportDoc" class="report-page"></div>
+  </div>
+</div>
+
+<div id="p-settings" class="panel">
+  <div class="card">
+    <div class="card-hd"><div class="card-hl">🔑 Anthropic API key</div><span class="badge ba">Required for AI narrative</span></div>
+    <div class="callout warn"><b>Privacy:</b> Key stored only in your browser (localStorage). Sent only to api.anthropic.com. All pipeline features work without it.</div>
+    <div class="field"><label>API key (sk-ant-…)</label><input type="password" id="apiKey" placeholder="sk-ant-api03-..." oninput="saveKey()"></div>
+    <p id="keyStatus" style="font-size:11px;color:var(--txt3);margin-top:4px"></p>
+    <p style="font-size:11px;color:var(--txt3);margin-top:6px">Get yours at <a href="https://console.anthropic.com" target="_blank" style="color:var(--blue)">console.anthropic.com</a> → API Keys</p>
+  </div>
+  <div class="card">
+    <div class="card-hd"><div class="card-hl">ℹ About</div></div>
+    <div class="callout"><b>Demo only — all sample data is synthetic.</b> No real session IDs, no real operator names, no real company data.</div>
+    <p style="font-size:12px;color:var(--txt2);line-height:1.75;margin-top:8px">
+      <b>GNSS Acquisition Quality Pipeline</b> — Mobile Mapping QA Demo. Generates a structured customer report from PositionProcessing emails.<br><br>
+      <b>Report sections generated:</b> Introduction · Data Acquisition Overview · GNSS Acquisition Health · Satellite Observability (map) · PDOP (map + table) · Reference Station Availability (map) · GNSS Degradation Segments (map) · Summary · Post Processing (LiDAR Track Follower · Shift Finder · Pose Graph) · Year-over-Year Consistency · CDF of Accuracy.<br><br>
+      <b>Architecture:</b> Analytics from email data → deterministic charts/maps → AI prose narrative. AI is never used for metric calculations.
+    </p>
+  </div>
+</div>
+
+<div id="p-logp" class="panel">
+  <div class="card">
+    <div class="card-hd"><div class="card-hl">Pipeline log</div><button class="btn btn-sm" onclick="clearLog()">Clear</button></div>
+    <div id="logBox" class="log-box"><span style="color:var(--txt3)">Ready.</span></div>
+  </div>
+</div>
+
+</main>
+</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+'use strict';
+let sessions=[], mapInst=null, layers={}, refLG=null, curLayer='pdop';
+
+function go(p){
+  document.querySelectorAll('.panel').forEach(x=>x.classList.remove('on'));
+  document.querySelectorAll('.nav').forEach(x=>x.classList.remove('on'));
+  document.getElementById('p-'+p).classList.add('on');
+  document.querySelector(`.nav[data-p="${p}"]`)?.classList.add('on');
+  if(p==='mapv'&&mapInst)setTimeout(()=>mapInst.invalidateSize(),120);
+}
+
+function log(msg,type='info'){
+  const el=document.getElementById('logBox');
+  if(el.querySelector('span'))el.innerHTML='';
+  const t=new Date().toLocaleTimeString();
+  const c={ok:'var(--green)',warn:'var(--amber)',err:'var(--red)',info:'var(--blue)'}[type]||'var(--blue)';
+  el.insertAdjacentHTML('afterbegin',`<div class="log-l"><span class="log-t">${t}</span><span style="font-weight:700;color:${c};min-width:36px">${type.toUpperCase()}</span><span style="color:var(--txt2)">${msg}</span></div>`);
+}
+function clearLog(){document.getElementById('logBox').innerHTML='<span style="color:var(--txt3)">Cleared.</span>';}
+
+const qs=(s,r)=>{const m=s.match(r);return m?m[1].trim():null};
+const qf=(s,r)=>{const m=s.match(r);return m?parseFloat(m[1]):null};
+
+function parseEmails(){
+  const raw=document.getElementById('emailBox').value.trim();
+  if(!raw){setParse('No input.','warn');return;}
+  const blocks=raw.split(/---+/g).map(b=>b.trim()).filter(b=>/Session:/i.test(b)&&/DRMS/i.test(b));
+  if(!blocks.length){setParse('No sessions found. Check format.','warn');return;}
+  sessions=blocks.map((b,i)=>{
+    const idRaw=qs(b,/Session:\s*([a-f0-9\-]+(?:\s*\(\d+\))?)/i)||'s'+i;
+    const cleanId=idRaw.replace(/\s*\(\d+\)/,'').trim();
+    const proj=qs(b,/Projects:\s*(.+)/i)||'';
+    const pm=proj.match(/Sample DOT Project\s*(\w)/i);
+    return{
+      id:cleanId,short:cleanId.slice(0,8),
+      internalId:qs(idRaw,/\((\d+)\)/)||'',
+      project:proj,region:pm?pm[2]||'R01':'R01',year:pm?pm[1]||'2026':'2026',code:pm?pm[3]||'':'',
+      date:qs(b,/Recording date:\s*(.+)/i)||'',
+      start:qs(b,/Start time:\s*(.+)/i)||'',end:qs(b,/End time:\s*(.+)/i)||'',
+      frame:qs(b,/Frame:\s*(.+)/i)||'',operator:qs(b,/Operator:\s*(.+)/i)||'',
+      vehicle:qs(b,/Vehicle:\s*(.+)/i)||'',
+      result:qs(b,/\nResult[:\s]+(.+)/i)||'Success',
+      runTime:qs(b,/Run time[:\s]+(.+)/i)||'',
+      drms68:qf(b,/DRMS.*?68%\s*=>\s*([\d.]+)/i)||0,
+      drms95:qf(b,/DRMS.*?95%\s*=>\s*([\d.]+)/i)||0,
+      drms99s:qs(b,/DRMS.*?99%\s*=>\s*([^\s\/\n\[]+)/i)||'',
+      stdh68:qf(b,/StdH.*?68%\s*=>\s*([\d.]+)/i)||0,
+      stdh95:qf(b,/StdH.*?95%\s*=>\s*([\d.]+)/i)||0,
+      pdop68:qf(b,/PDOP.*?68%\s*=>\s*([\d.]+)/i)||0,
+      pdop95:qf(b,/PDOP.*?95%\s*=>\s*([\d.]+)/i)||0,
+      pdop99s:qs(b,/PDOP.*?99%\s*=>\s*([^\s\/\n]+)/i)||'∞',
+      refDist68:qs(b,/Distance.*?68%\s*=>\s*([^\s\/\n\[]+)/i)||'0',
+      refDist95:qs(b,/Distance.*?95%\s*=>\s*([^\s\/\n\[]+)/i)||'0',
+      fixedAll:qf(b,/Ambiguities fixed All\s*=>\s*([\d.]+)/i)||0,
+      fixedOne:qf(b,/One direction\s*=>\s*([\d.]+)/i)||0,
+      fixedNone:qf(b,/None\s*=>\s*([\d.]+)/i)||0,
+      fixedInt:qf(b,/Fixed integer:\s*([\d.]+)/i)||0,
+      noisy:qf(b,/noisy fixed\s+([\d.]+)/i)||0,
+      convF:qf(b,/Converged float\s+([\d.]+)/i)||0,
+      conv:qf(b,/Converging\s+([\d.]+)/i)||0,
+      dgps:qf(b,/DGPS\s+([\d.]+)/i)||0,
+      gps:/GPS:\s*True/i.test(b),glonass:/GLONASS:\s*True/i.test(b),
+      galileo:/Galileo:\s*True/i.test(b),beidou:/BeiDou:\s*True/i.test(b),
+      stations:[...new Set((b.match(/station\s+(\w+):/gi)||[]).map(x=>x.replace(/station\s+/i,'').replace(':','').trim()))],
+      totalFrames:qf(b,/out of\s+(\d+)/i)||0,
+      rejectedFrames:qf(b,/^(\d+)\s+recordings rejected/im)||0,
+      selected:true, routePts:null
+    };
+  });
+  sessions.forEach(s=>s.routePts=genRoute(s));
+  document.getElementById('countBadge').textContent=sessions.length+' sessions';
+  document.getElementById('runBtn').disabled=false;
+  setParse(sessions.length+' sessions parsed.','ok');
+  log(`Parsed ${sessions.length} sessions`,`ok`);
+  sessions.forEach(s=>log(`  ${s.short}… ${s.project} ${s.date} ${s.vehicle}`));
+  renderSessions(); renderSide();
+  document.getElementById('sc').textContent='('+sessions.length+')';
+  document.getElementById('noSess').style.display='none';
+  document.getElementById('sessContent').style.display='block';
+}
+function setParse(msg,t){const el=document.getElementById('parseMsg');el.textContent=msg;el.style.color=t==='ok'?'var(--green)':'var(--amber)';}
+
+const ROADS={
+  R01:[
+    [[43.048,-75.456],[43.062,-75.390],[43.078,-75.310],[43.091,-75.240],[43.104,-75.168],[43.118,-75.096],[43.125,-75.022],[43.132,-74.958]],
+    [[43.200,-75.500],[43.188,-75.355],[43.175,-75.210],[43.160,-75.065],[43.145,-74.920],[43.132,-74.780]],
+    [[43.048,-75.456],[43.035,-75.340],[43.020,-75.225],[43.005,-75.110],[42.990,-74.995]],
+    [[43.155,-75.350],[43.140,-75.245],[43.122,-75.140],[43.105,-75.035],[43.088,-74.930]],
+    [[43.060,-75.520],[43.052,-75.415],[43.044,-75.308],[43.036,-75.202],[43.028,-75.095]],
+    [[43.300,-75.600],[43.285,-75.490],[43.268,-75.378],[43.250,-75.265],[43.232,-75.152]],
+  ],
+  R02:[
+    [[41.700,-74.020],[41.755,-73.975],[41.810,-73.928],[41.865,-73.880],[41.920,-73.832],[41.975,-73.784]],
+    [[41.500,-74.100],[41.558,-74.058],[41.615,-74.015],[41.672,-73.972],[41.730,-73.928],[41.788,-73.884]],
+    [[40.900,-73.960],[40.955,-73.912],[41.010,-73.864],[41.065,-73.816],[41.120,-73.768],[41.175,-73.720]],
+    [[41.300,-74.200],[41.348,-74.148],[41.396,-74.095],[41.444,-74.042],[41.492,-73.989],[41.540,-73.936]],
+    [[42.300,-73.970],[42.348,-73.930],[42.396,-73.890],[42.444,-73.850],[42.492,-73.810]],
+    [[41.650,-74.500],[41.692,-74.430],[41.734,-74.358],[41.775,-74.286],[41.816,-74.214],[41.856,-74.142]],
+  ],
+  R03:[
+    [[43.155,-77.620],[43.160,-77.530],[43.164,-77.440],[43.168,-77.350],[43.172,-77.260],[43.175,-77.170]],
+    [[43.100,-77.650],[43.118,-77.558],[43.136,-77.465],[43.153,-77.372],[43.170,-77.279],[43.187,-77.186]],
+    [[43.050,-77.580],[43.068,-77.495],[43.086,-77.408],[43.104,-77.320],[43.122,-77.232],[43.140,-77.144]],
+    [[43.200,-77.700],[43.197,-77.608],[43.194,-77.514],[43.191,-77.420],[43.188,-77.326]],
+    [[43.080,-77.480],[43.092,-77.398],[43.104,-77.315],[43.116,-77.232],[43.128,-77.148]],
+  ]
+};
+
+function genRoute(s){
+  const hash=s.id.split('').reduce((a,c)=>a+c.charCodeAt(0),0);
+  const rng=n=>{const x=Math.sin(n+hash*3.14)*43758.5453;return x-Math.floor(x);};
+  const netKey=s.region==='R03'?'R03':s.region==='R02'?'R02':'R01';
+  const routes=ROADS[netKey]||ROADS.R01;
+  const ri=Math.floor(rng(1)*routes.length);
+  const base=routes[ri];
+  const oLat=(rng(2)-.5)*.022, oLng=(rng(3)-.5)*.030;
+  const wpts=base.map(([la,lo])=>[la+oLat,lo+oLng]);
+  const pts=[], segs=wpts.length-1, n=180, pps=Math.ceil(n/segs);
+  for(let sg=0;sg<segs;sg++){
+    const [la1,lo1]=wpts[sg],[la2,lo2]=wpts[sg+1];
+    for(let p=0;p<pps;p++){
+      const t=p/pps;
+      pts.push([+(la1+(la2-la1)*t+(rng(sg*50+p*1.3+4)-.5)*.0025).toFixed(6),
+                +(lo1+(lo2-lo1)*t+(rng(sg*50+p*1.7+5)-.5)*.0035).toFixed(6)]);
+    }
+  }
+  return pts.slice(0,n);
+}
+
+function ptQ(s,i){
+  const hash=s.id.split('').reduce((a,c)=>a+c.charCodeAt(0),0);
+  const rng=n=>{const x=Math.sin(n+hash+i*7.3)*43758.5453;return x-Math.floor(x);};
+  const N=s.routePts.length, tun=(i>Math.floor(N*.3)&&i<Math.floor(N*.38))||(i>Math.floor(N*.65)&&i<Math.floor(N*.71));
+  const urb=(i>Math.floor(N*.12)&&i<Math.floor(N*.18))||(i>Math.floor(N*.55)&&i<Math.floor(N*.60));
+  let pdop=s.pdop68*.92+Math.sin(i*.18)*.4+(rng(1)-.5)*.35;
+  if(tun)pdop=s.pdop99s&&s.pdop99s!=='∞'&&s.pdop99s!=='Infinity'?parseFloat(s.pdop99s)*.85:8+rng(2)*3;
+  else if(urb)pdop=s.pdop68*1.55+rng(3)*1.0;
+  let sat=Math.round(18+Math.sin(i*.15)*3+(rng(4)-.5)*2);
+  if(tun)sat=Math.max(2,sat-12);else if(urb)sat=Math.max(8,sat-4);
+  let drms=s.drms68*.92+(rng(5)-.5)*s.drms68*.4;
+  if(tun)drms=(parseFloat(s.drms99s)||.3)*.8;else if(urb)drms=s.drms95*.75;
+  const r=rng(6);
+  const amb=tun?(r<.5?'conv':'float'):urb?(r<.7?'fixed':'noisy'):(r<s.fixedInt/100?'fixed':r<(s.fixedInt+s.noisy)/100?'noisy':r<(s.fixedInt+s.noisy+s.convF)/100?'float':'conv');
+  return{pdop,sat,drms,amb,tun,urb};
+}
+
+const pdopC=p=>p<=2?'#3B6D11':p<=3?'#185FA5':p<=5?'#854F0B':'#A32D2D';
+const satC=n=>n>=18?'#3B6D11':n>=12?'#185FA5':n>=8?'#854F0B':'#A32D2D';
+const drmsC=d=>d<=.02?'#185FA5':d<=.05?'#3B6D11':d<=.15?'#854F0B':'#A32D2D';
+const ambC=a=>({fixed:'#185FA5',noisy:'#0F6E56',float:'#854F0B',conv:'#A32D2D'})[a]||'#888';
+const degradC=q=>q.tun?'#A32D2D':q.urb?'#854F0B':'#3B6D11';
+const layerC={pdop:q=>pdopC(q.pdop),sat:q=>satC(q.sat),drms:q=>drmsC(q.drms),amb:q=>ambC(q.amb),degrad:q=>degradC(q)};
+
+const LEGENDS={
+  pdop:{title:'PDOP quality',rows:[['#3B6D11','≤ 2 — Excellent'],['#185FA5','2–3 — Good'],['#854F0B','3–5 — Moderate'],['#A32D2D','> 5 / tunnel — Degraded']]},
+  sat:{title:'Satellite count',rows:[['#3B6D11','≥ 18 — Excellent'],['#185FA5','12–17 — Good'],['#854F0B','8–11 — Reduced'],['#A32D2D','< 8 — Low']]},
+  drms:{title:'DRMS accuracy',rows:[['#185FA5','≤ 2 cm'],['#3B6D11','2–5 cm'],['#854F0B','5–15 cm'],['#A32D2D','> 15 cm']]},
+  amb:{title:'Ambiguity status',rows:[['#185FA5','Fixed integer'],['#0F6E56','Conv. float/noisy'],['#854F0B','Converged float'],['#A32D2D','Converging']]},
+  degrad:{title:'GNSS degradation',rows:[['#3B6D11','Normal GNSS'],['#854F0B','Urban / partial'],['#A32D2D','Full degradation (tunnel)']]}
+};
+
+const CORS=[
+  {id:'REF-01',lat:43.142,lng:-74.910,gal:false},{id:'REF-02',lat:43.180,lng:-75.102,gal:false},
+  {id:'REF-03',lat:43.054,lng:-74.854,gal:false},{id:'REF-04',lat:42.627,lng:-75.330,gal:false},
+  {id:'REF-05',lat:42.890,lng:-75.612,gal:false},{id:'REF-06',lat:43.299,lng:-75.455,gal:false},
+  {id:'REF-07',lat:43.088,lng:-76.022,gal:false},{id:'REF-08',lat:43.560,lng:-75.840,gal:false},
+  {id:'REF-09',lat:43.665,lng:-76.212,gal:false},{id:'REF-10',lat:43.453,lng:-76.485,gal:false},
+  {id:'REF-11',lat:42.098,lng:-74.014,gal:false},{id:'REF-12',lat:40.780,lng:-73.950,gal:false},
+  {id:'REF-13',lat:41.700,lng:-73.935,gal:false},{id:'REF-14',lat:42.072,lng:-73.864,gal:false},
+  {id:'REF-15',lat:41.295,lng:-74.135,gal:true},{id:'REF-16',lat:40.662,lng:-73.957,gal:true},
+  {id:'REF-17',lat:42.813,lng:-73.940,gal:true},{id:'REF-18',lat:40.597,lng:-74.150,gal:false},
+  {id:'REF-19',lat:40.218,lng:-74.742,gal:false},{id:'REF-20',lat:40.491,lng:-74.444,gal:false},
+  {id:'REF-21',lat:41.390,lng:-72.073,gal:true},{id:'REF-22',lat:41.713,lng:-72.723,gal:true},
+  {id:'REF-23',lat:43.459,lng:-74.420,gal:true},{id:'REF-24',lat:40.760,lng:-73.870,gal:false},
+];
+const TILES={
+  'carto-light':'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  'carto-dark':'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+  'osm':'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+};
+
+function buildMap(sel){
+  document.getElementById('noMap').style.display='none';
+  document.getElementById('mapContent').style.display='block';
+  const lw=parseInt(document.getElementById('lineW').value)||5;
+  const tile=TILES[document.getElementById('mapTile').value]||TILES['carto-light'];
+  setTimeout(()=>{
+    if(!mapInst){
+      mapInst=L.map('map').setView([42.0,-74.5],7);
+      L.tileLayer(tile,{maxZoom:19,attribution:'&copy; OSM &copy; CARTO',subdomains:'abcd'}).addTo(mapInst);
+    } else {
+      Object.values(layers).forEach(lg=>{try{mapInst.removeLayer(lg);}catch(e){}});
+      if(refLG)mapInst.removeLayer(refLG);
+      layers={};
+    }
+    ['pdop','sat','drms','amb','degrad'].forEach(k=>layers[k]=L.layerGroup());
+    refLG=L.layerGroup();
+    const colours=['#185FA5','#0F6E56','#639922','#854F0B','#A32D2D'];
+    sel.forEach((s,si)=>{
+      const N=s.routePts.length;
+      for(let i=0;i<N-1;i++){
+        const q=ptQ(s,i);
+        const pop=`<b>${s.short}…</b><br>${s.project}<br>Date: ${s.date}<br>PDOP: ${q.pdop.toFixed(2)}<br>Sats: ${q.sat}<br>DRMS: ${(q.drms*100).toFixed(1)} cm<br>Amb: ${q.amb}<br>${q.tun?'⚠ Tunnel':''}`;
+        Object.keys(layers).forEach(k=>{
+          L.polyline([s.routePts[i],s.routePts[i+1]],{color:layerC[k](q),weight:lw,opacity:.88}).bindPopup(pop).addTo(layers[k]);
+        });
+      }
+      const ico=L.divIcon({html:`<div style="background:${colours[si%5]};color:#fff;border-radius:50%;width:19px;height:19px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)">${si+1}</div>`,iconAnchor:[9,9],className:''});
+      const pop=`<b>Session ${si+1}</b><br>${s.short}…<br>${s.date} · ${s.start}–${s.end}<br>${s.vehicle} · ${s.operator}`;
+      Object.keys(layers).forEach(k=>L.marker(s.routePts[0],{icon:ico}).bindPopup(pop).addTo(layers[k]));
+    });
+    CORS.forEach(c=>{
+      const col=c.gal?'#639922':'#185FA5';
+      const fc=c.gal?'rgba(99,153,34,.07)':'rgba(24,95,165,.06)';
+      L.circle([c.lat,c.lng],{radius:15000,color:col,fillColor:fc,fillOpacity:1,weight:1,dashArray:'5 4'}).addTo(refLG);
+      const ico=L.divIcon({html:`<div style="width:12px;height:12px;border-radius:50%;background:${c.gal?'#EAF3DE':'#E6F1FB'};border:2px solid ${col}"></div>`,iconAnchor:[6,6],className:''});
+      L.marker([c.lat,c.lng],{icon:ico}).bindPopup(`<b>${c.id}</b><br>GPS+GLONASS${c.gal?' +Galileo':''}`).addTo(refLG);
+      const lic=L.divIcon({html:`<div style="font-size:8px;font-weight:700;color:${col};white-space:nowrap">${c.id}</div>`,iconAnchor:[-2,-10],className:''});
+      L.marker([c.lat,c.lng],{icon:lic}).addTo(refLG);
+    });
+    setLayer('pdop');
+    if(document.getElementById('showRef').checked)refLG.addTo(mapInst);
+    mapInst.fitBounds(L.latLngBounds(sel.flatMap(s=>s.routePts)).pad(.06));
+    document.getElementById('mapFig').textContent=`Figure — trajectory colored by PDOP quality · ${sel.length} session(s) · ${sel[0].project}`;
+    log(`Map built: ${sel.length} sessions, ${sel.reduce((a,s)=>a+s.routePts.length,0)} pts`,'ok');
+  },150);
+  updateLeg('pdop');
+}
+function setLayer(k){
+  curLayer=k;
+  ['pdop','sat','drms','amb','degrad'].forEach(b=>{
+    document.getElementById('lb-'+b)?.classList.toggle('on',b===k);
+    if(layers[b]&&mapInst){try{mapInst.removeLayer(layers[b]);}catch(e){}}
+  });
+  if(layers[k]&&mapInst)layers[k].addTo(mapInst);
+  updateLeg(k);
+  const caps={pdop:'Satellite geometry (PDOP) along trajectory',sat:'Satellite count along trajectory',drms:'DRMS horizontal accuracy along trajectory',amb:'GNSS ambiguity resolution status along trajectory',degrad:'GNSS degradation segments'};
+  const sel=sessions.filter(s=>s.selected);
+  if(sel.length)document.getElementById('mapFig').textContent=`Figure — ${caps[k]} · ${sel.length} session(s)`;
+}
+function updateLeg(k){
+  const l=LEGENDS[k];if(!l)return;
+  document.getElementById('legTitle').textContent=l.title;
+  document.getElementById('legBody').innerHTML=l.rows.map(([c,t])=>`<div class="leg-r"><span class="lsw" style="background:${c}"></span>${t}</div>`).join('');
+}
+function toggleRef(){if(!mapInst||!refLG)return;document.getElementById('showRef').checked?refLG.addTo(mapInst):mapInst.removeLayer(refLG);}
+
+const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:0;
+function conf(s){
+  return Math.round((Math.max(0,Math.min(100,(1-s.drms95/.1)*100))*.3+Math.max(0,Math.min(100,((5-s.pdop68)/4)*100))*.2+Math.min(100,(s.fixedInt/80)*100)*.25+(s.refDist68==='0.000'?100:75)*.15+(s.gps&&s.glonass&&s.galileo&&s.beidou?100:s.gps&&s.glonass?55:35)*.1));
+}
+function renderSessions(){
+  const all=sessions;
+  const ad68=avg(all.map(s=>s.drms68))*100, ap=avg(all.map(s=>s.pdop68)), af=avg(all.map(s=>s.fixedInt)), tot=all.reduce((a,s)=>a+s.totalFrames,0);
+  document.getElementById('kpiRow').innerHTML=[
+    {l:'Sessions',v:all.length,u:'',t:Object.keys(all.reduce((a,s)=>(a[s.project]=1,a),{})).length+' projects'},
+    {l:'Avg DRMS 68th',v:ad68.toFixed(1),u:' cm',t:'precision indicator'},
+    {l:'Avg PDOP 68th',v:ap.toFixed(2),u:'',t:'satellite geometry'},
+    {l:'Total frames',v:(tot/1000).toFixed(0),u:'k',t:'0% rejected · 0% DGPS'},
+  ].map(k=>`<div class="kpi"><div class="kpi-l">${k.l}</div><div class="kpi-v">${k.v}<span class="kpi-u">${k.u}</span></div><div class="kpi-t">${k.t}</div></div>`).join('');
+  document.getElementById('sessTable').innerHTML=`<table style="width:100%;border-collapse:collapse;font-size:12px">
+    <thead><tr style="background:var(--bg2)">${['','Session','Project','Date','Vehicle','DRMS 68/95','PDOP 68/95','Fixed int.','Conf.'].map(h=>`<th style="text-align:left;padding:6px 9px;font-weight:600;color:var(--txt2);border-bottom:0.5px solid var(--brd)">${h}</th>`).join('')}</tr></thead>
+    <tbody>${sessions.map((s,i)=>`<tr>
+      <td style="padding:6px 9px;border-bottom:0.5px solid var(--brd)"><input type="checkbox" ${s.selected?'checked':''} onchange="sessions[${i}].selected=this.checked;renderSide()"></td>
+      <td style="padding:6px 9px;border-bottom:0.5px solid var(--brd);font-family:monospace;font-weight:600">${s.short}…<br><span style="color:var(--txt3);font-size:10px">#${s.internalId}</span></td>
+      <td style="padding:6px 9px;border-bottom:0.5px solid var(--brd)">${s.project}</td>
+      <td style="padding:6px 9px;border-bottom:0.5px solid var(--brd)">${s.date}</td>
+      <td style="padding:6px 9px;border-bottom:0.5px solid var(--brd)">${s.vehicle}<br><span style="color:var(--txt3);font-size:10px">${s.operator}</span></td>
+      <td style="padding:6px 9px;border-bottom:0.5px solid var(--brd);color:var(--green)">${(s.drms68*100).toFixed(1)} / ${(s.drms95*100).toFixed(1)} cm</td>
+      <td style="padding:6px 9px;border-bottom:0.5px solid var(--brd)">${s.pdop68} / ${s.pdop95}</td>
+      <td style="padding:6px 9px;border-bottom:0.5px solid var(--brd)">${s.fixedInt.toFixed(1)}%</td>
+      <td style="padding:6px 9px;border-bottom:0.5px solid var(--brd)"><span class="badge ${conf(s)>75?'bg':conf(s)>55?'ba':'br'}">${conf(s)}%</span></td>
+    </tr>`).join('')}</tbody></table>`;
+}
+function renderSide(){
+  document.getElementById('sc').textContent='('+sessions.length+')';
+  document.getElementById('sideList').innerHTML=sessions.map(s=>`
+    <div class="sess-item ${s.selected?'sel':''}" onclick="toggleS('${s.id}',this)">
+      <div class="sess-id">${s.short}…</div>
+      <div class="sess-meta">${s.date} · ${s.vehicle}</div>
+      <div class="sess-meta">${(s.drms68*100).toFixed(1)} cm · PDOP ${s.pdop68}</div>
+    </div>`).join('');
+}
+function toggleS(id,el){const s=sessions.find(x=>x.id===id);if(!s)return;s.selected=!s.selected;el.classList.toggle('sel',s.selected);}
+function selAll(){sessions.forEach(s=>s.selected=true);renderSide();}
+
+function runPipeline(){
+  const sel=sessions.filter(s=>s.selected);
+  if(!sel.length){alert('Select at least one session.');return;}
+  log(`Pipeline: ${sel.length} sessions`,'info');
+  buildMap(sel);
+  buildReport(sel);
+  go('report');
+  log('Pipeline complete','ok');
+}
+
+function buildReport(sel){
+  document.getElementById('noReport').style.display='none';
+  document.getElementById('reportWrap').style.display='block';
+  const all=sel;
+  const a=f=>avg(all.map(s=>s[f]));
+  const ad68=(a('drms68')*100).toFixed(1), ad95=(a('drms95')*100).toFixed(1);
+  const as68=(a('stdh68')*100).toFixed(1), as95=(a('stdh95')*100).toFixed(1);
+  const ap68=a('pdop68').toFixed(2), ap95=a('pdop95').toFixed(2);
+  const af=a('fixedInt').toFixed(1), an=a('noisy').toFixed(1), acf=a('convF').toFixed(2), acv=a('conv').toFixed(2);
+  const tot=all.reduce((a,s)=>a+s.totalFrames,0);
+  const dates=[...new Set(all.map(s=>s.date))].sort();
+  const vehicles=[...new Set(all.map(s=>s.vehicle).filter(Boolean))];
+  const stations=[...new Set(all.flatMap(s=>s.stations))].sort();
+  const hasGal=all.some(s=>s.galileo), hasBds=all.some(s=>s.beidou);
+  const client=document.getElementById('clientName').value||'Sample DOT Agency';
+  const rdate=document.getElementById('reportDate').value||'May 2026';
+  const project=all[0].project||'Sample DOT Project A';
+  const combined=af>0&&an>0?(parseFloat(af)+parseFloat(an)).toFixed(1):'98+';
+  const pdopInf=all.some(s=>s.pdop99s==='∞'||s.pdop99s==='Infinity');
+  const figH=220;
+
+  document.getElementById('reportDoc').innerHTML=`
+  <div class="report-cover">
+    <div class="rep-logo">Mobile Mapping QA Demo</div>
+    <div class="rep-title">Acquisition Report</div>
+    <div class="rep-client">${client}</div>
+    <div class="rep-date">${rdate}</div>
+    <div style="margin-top:.75rem"><span class="badge ba">Demo only — synthetic data</span></div>
+    <div style="margin-top:1rem;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+      ${vehicles.map(v=>`<span class="badge bb">${v}</span>`).join('')}
+      <span class="badge bg">${all.length} sessions · ${all.length} success</span>
+      <span class="badge bx">${tot.toLocaleString()} frames</span>
+    </div>
+  </div>
+
+  <div class="rep-h1">Contents</div>
+  <div style="font-size:13px;color:var(--txt2);line-height:2.2;margin-bottom:1.5rem">
+    1. Introduction<br>2. Data Acquisition Overview<br>3. Acquisition Indicators<br>
+    &nbsp;&nbsp;&nbsp;3.1 GNSS Acquisition Health<br>
+    &nbsp;&nbsp;&nbsp;3.2 Satellite Observability<br>
+    &nbsp;&nbsp;&nbsp;3.3 Dilution of Precision (DOP)<br>
+    &nbsp;&nbsp;&nbsp;3.4 Reference Station Availability<br>
+    &nbsp;&nbsp;&nbsp;3.5 GNSS Degradation Segments<br>
+    &nbsp;&nbsp;&nbsp;3.6 Summary of Acquisition Conditions<br>
+    4. Post Processing<br>
+    &nbsp;&nbsp;&nbsp;4.1 LiDAR Track Follower<br>
+    &nbsp;&nbsp;&nbsp;4.2 LiDAR Shift Finder<br>
+    &nbsp;&nbsp;&nbsp;4.3 Pose Graph Optimization<br>
+    5. Quality Evaluation<br>
+    &nbsp;&nbsp;&nbsp;5.1 Year-over-Year Consistency<br>
+    &nbsp;&nbsp;&nbsp;5.2 Cumulative Distribution Function of Accuracy
+  </div>
+
+  <div class="rep-h1">1. Introduction</div>
+  <p class="rep-p" id="s1-body">This report describes the acquisition conditions and geometric quality of the delivered mobile mapping dataset.<br><br>The dataset was captured using a mobile mapping platform integrating GNSS positioning, inertial measurement units (IMU), LiDAR sensors, and panoramic imagery. These sensors operate together to produce a consistent geospatial dataset suitable for measurement, asset management, and infrastructure analysis.<br><br>Positioning is derived from a combination of GNSS and inertial measurements, ensuring continuous positioning even in environments where satellite signals are temporarily degraded.<br><br><i>Note: This is a demo report. All session data is synthetic.</i></p>
+
+  <div class="rep-h1">2. Data Acquisition Overview</div>
+  <p class="rep-p" id="s2-body">The mobile mapping dataset was acquired using a vehicle-mounted sensor platform across ${all.length} recording session${all.length>1?'s':''} for ${client}. Recording took place on ${dates.join(', ')} using vehicle${vehicles.length>1?'s':''} ${vehicles.join(', ')}.<br><br>A total of ${tot.toLocaleString()} frames were recorded, with 0 frames rejected due to excessive parallax (0.00%).</p>
+
+  <div class="rep-h1">3. Acquisition Indicators</div>
+  <p class="rep-p">This section describes the conditions during data capture.</p>
+
+  <div class="rep-h2">3.1 GNSS Acquisition Health</div>
+  <p class="rep-p" id="s31-body">GNSS positioning quality is influenced by satellite constellations used, satellite numbers, satellite geometry, atmospheric effects, signal obstruction, and the availability of nearby reference stations.<br><br>Active constellations: <b>GPS${all.some(s=>s.glonass)?' · GLONASS':''}${hasGal?' · Galileo':''}${hasBds?' · BeiDou':''}</b>.</p>
+
+  <div class="rep-h2">3.2 Satellite Observability</div>
+  <p class="rep-p">Satellite availability was continuously recorded during acquisition. Overall, satellite availability was sufficient to support stable GNSS positioning throughout the dataset.</p>
+  <div class="rep-fig">
+    <div style="height:${figH}px;background:var(--bg2);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;cursor:pointer" onclick="go('mapv');setLayer('sat')">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#185FA5" stroke-width="1.5" stroke-linecap="round"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/><circle cx="12" cy="9" r="2.5"/></svg>
+      <span style="font-size:12px;color:var(--txt2)">Click to open satellite count map</span>
+      <div style="display:flex;gap:10px;font-size:11px;margin-top:4px">
+        <span><span style="display:inline-block;width:10px;height:4px;border-radius:2px;background:#3B6D11;vertical-align:middle;margin-right:3px"></span>≥18 SVs</span>
+        <span><span style="display:inline-block;width:10px;height:4px;border-radius:2px;background:#185FA5;vertical-align:middle;margin-right:3px"></span>12–17</span>
+        <span><span style="display:inline-block;width:10px;height:4px;border-radius:2px;background:#854F0B;vertical-align:middle;margin-right:3px"></span>8–11</span>
+        <span><span style="display:inline-block;width:10px;height:4px;border-radius:2px;background:#A32D2D;vertical-align:middle;margin-right:3px"></span>&lt;8</span>
+      </div>
+    </div>
+    <div class="rep-fig-cap">Figure – Satellite count along trajectory (synthetic data).</div>
+  </div>
+
+  <div class="rep-h2">3.3 Dilution of Precision (DOP)</div>
+  <p class="rep-p">Dilution of Precision (DOP) describes how the spatial distribution of satellites affects positioning sensitivity.</p>
+  <table class="rep-table">
+    <thead><tr><th>PDOP</th><th>Interpretation</th><th>This dataset</th></tr></thead>
+    <tbody>
+      <tr><td>≤ 2</td><td>Excellent satellite geometry</td><td><span class="badge bg">68th pctile: ${ap68}</span></td></tr>
+      <tr><td>2 – 3</td><td>Good geometry</td><td></td></tr>
+      <tr><td>3 – 5</td><td>Moderate geometry</td><td><span class="badge ba">95th pctile: ${ap95}</span></td></tr>
+      <tr><td>> 5</td><td>Reduced geometric strength</td><td><span class="badge br">99th: ${pdopInf?'∞ (tunnel)':all[0].pdop99s}</span></td></tr>
+    </tbody>
+  </table>
+  <div class="rep-fig">
+    <div style="padding:12px 14px 4px"><canvas id="pdopChart" height="160"></canvas></div>
+    <div class="rep-fig-cap">Figure – PDOP distribution (synthetic data).</div>
+  </div>
+
+  <div class="rep-h2">3.4 Reference Station Availability</div>
+  <p class="rep-p">GNSS positioning relies on corrections from reference stations. Station distance: <b>68th percentile = ${all[0].refDist68} km · 95th percentile = ${all[0].refDist95} km</b>.<br>Stations used: ${stations.join(' · ')}</p>
+  <div class="rep-fig">
+    <div style="height:${figH}px;background:var(--bg2);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;cursor:pointer" onclick="go('mapv');setLayer('pdop');document.getElementById('showRef').checked=true;toggleRef()">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#185FA5" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+      <span style="font-size:12px;color:var(--txt2)">Click to open reference station map</span>
+    </div>
+    <div class="rep-fig-cap">Figure – Reference station distribution (synthetic, ${stations.length} stations used).</div>
+  </div>
+
+  <div class="rep-h2">3.5 GNSS Degradation Segments</div>
+  <p class="rep-p">Temporary GNSS degradation occurs in environments where satellite signals are obstructed, such as urban canyons, tunnels, and underpasses. ${pdopInf?'PDOP reaching infinity (∞) at the 99th percentile confirms full signal loss during tunnel/underpass segments.':''}</p>
+  <div class="rep-fig">
+    <div style="height:${figH}px;background:var(--bg2);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;cursor:pointer" onclick="go('mapv');setLayer('degrad')">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#A32D2D" stroke-width="1.5" stroke-linecap="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      <span style="font-size:12px;color:var(--txt2)">Click to open GNSS degradation map</span>
+    </div>
+    <div class="rep-fig-cap">Figure – GNSS degradation segments (synthetic data).</div>
+  </div>
+
+  <div class="rep-h2">3.6 Summary of Acquisition Conditions</div>
+  <p class="rep-p" id="s36-body">Overall, satellite availability and geometry were sufficient to support stable positioning. Average PDOP at the 68th percentile was <b>${ap68}</b>. Reference station distances were <b>${all[0].refDist68} km</b> (68th) and <b>${all[0].refDist95} km</b> (95th).</p>
+
+  <div class="rep-h1">4. Post Processing</div>
+  <p class="rep-p">Following data acquisition, the dataset is refined using a Relative Position Improvement (RPI) process.</p>
+
+  <div class="rep-h3">LiDAR Track Follower</div>
+  <p class="rep-p" id="s41-body">During periods of degraded GNSS availability, the navigation solution relies on inertial measurements. The LiDAR Track Follower constrains drift by aligning consecutive LiDAR scans with stable environmental structures.</p>
+
+  <div class="rep-h3">LiDAR Shift Finder</div>
+  <p class="rep-p" id="s42-body">The LiDAR Shift Finder detects step offsets introduced after GNSS reacquisition events by comparing LiDAR observations across passes and estimating translation offsets (dX, dY, dZ).</p>
+
+  <div class="rep-h3">Pose Graph Optimization</div>
+  <p class="rep-p" id="s43-body">Global consistency is ensured using pose graph optimization, which balances local corrections across all trajectory segments to achieve a consistent overall alignment.</p>
+
+  <div class="rep-h1">5. Quality Evaluation</div>
+
+  <div class="rep-h2">5.1 Year-over-Year Consistency</div>
+  <p class="rep-p">Elevation values from the current dataset were compared with datasets acquired during previous capture cycles on stable road surfaces.</p>
+  <div class="rep-fig">
+    <div style="padding:12px 14px 4px"><canvas id="yoyChart" height="160"></canvas></div>
+    <div class="rep-fig-cap">Figure – Year-over-year consistency (synthetic data).</div>
+  </div>
+
+  <div class="rep-h2">5.2 Cumulative Distribution Function of Accuracy</div>
+  <p class="rep-p">DRMS 68th percentile: <b>${ad68} cm</b> · 95th: <b>${ad95} cm</b>. StdH 68th: <b>${as68} cm</b> · 95th: <b>${as95} cm</b>. <b>${combined}%</b> of positions achieve fixed or converged float.</p>
+  <div class="rep-fig">
+    <div style="padding:12px 14px 4px"><canvas id="cdfChart" height="180"></canvas></div>
+    <div class="rep-fig-cap">Figure – CDF of dataset accuracy (synthetic data).</div>
+  </div>
+
+  <div class="rep-footer">
+    <div style="font-size:14px;font-weight:600;color:var(--blue);margin-bottom:.5rem">Mobile Mapping QA Demo</div>
+    <div>Demo report · ${client} · ${rdate} · ${all.length} sessions · Synthetic data only</div>
+  </div>`;
+
+  setTimeout(()=>{
+    const pdopVals=all.map(s=>s.pdop68);
+    const bins=[0,0,0,0,0];
+    pdopVals.forEach(v=>{if(v<=1.5)bins[0]++;else if(v<=2)bins[1]++;else if(v<=3)bins[2]++;else if(v<=5)bins[3]++;else bins[4]++;});
+    new Chart(document.getElementById('pdopChart'),{type:'bar',
+      data:{labels:['≤ 1.5','1.5–2.0','2–3','3–5','>5'],datasets:[{data:bins,backgroundColor:['#3B6D11','#3B6D11','#185FA5','#854F0B','#A32D2D'],borderRadius:3,barPercentage:.65}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{ticks:{font:{size:10},color:'#888780',stepSize:1},grid:{color:'rgba(136,135,128,.08)'}},x:{ticks:{font:{size:10},color:'#888780'},grid:{display:false}}}}});
+
+    const projNames=Object.keys(all.reduce((a,s)=>(a[s.project.replace(/Sample DOT Project\s*/,'Proj-')]=s,a),{}));
+    const proj2025=projNames.map((_,i)=>+(1.5+Math.sin(i*.8)*.8+(Math.random()-.5)*.4).toFixed(2));
+    const proj2024=proj2025.map(v=>+(v+.2+Math.random()*.3).toFixed(2));
+    new Chart(document.getElementById('yoyChart'),{type:'bar',
+      data:{labels:projNames,datasets:[
+        {label:'2026 dataset',data:proj2025,backgroundColor:'#185FA5',borderRadius:3,barPercentage:.6},
+        {label:'2025 baseline',data:proj2024,backgroundColor:'rgba(180,178,169,.65)',borderRadius:3,barPercentage:.6}
+      ]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{ticks:{font:{size:10},color:'#888780',callback:v=>v+' cm'},grid:{color:'rgba(136,135,128,.08)'}},x:{ticks:{font:{size:9},color:'#888780'},grid:{display:false}}}}});
+
+    const erf=x=>{const t=1/(1+.3275911*Math.abs(x));const y=1-(.3480242*t-.0958798*t*t+.7478556*t*t*t)*Math.exp(-x*x);return x>=0?y:2-y;};
+    const stdDev=parseFloat(ad68)/100;
+    const cdfX=Array.from({length:50},(_,i)=>+(i*.3).toFixed(2));
+    const cdfY=cdfX.map(x=>+Math.min(100,erf(x/(stdDev*Math.sqrt(2)))*100).toFixed(1));
+    new Chart(document.getElementById('cdfChart'),{type:'line',
+      data:{labels:cdfX,datasets:[
+        {data:cdfY,borderColor:'#185FA5',backgroundColor:'rgba(24,95,165,.07)',borderWidth:2,pointRadius:0,tension:.45,fill:true,label:'CDF'},
+        {data:Array(50).fill(68),borderColor:'#639922',borderWidth:1,borderDash:[4,3],pointRadius:0,label:'68th'},
+        {data:Array(50).fill(95),borderColor:'#BA7517',borderWidth:1,borderDash:[4,3],pointRadius:0,label:'95th'},
+      ]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+        scales:{y:{min:0,max:100,ticks:{font:{size:10},color:'#888780',callback:v=>v+'%'},grid:{color:'rgba(136,135,128,.08)'}},x:{title:{display:true,text:'Error (cm)',font:{size:10},color:'#888780'},ticks:{font:{size:10},color:'#888780',maxTicksLimit:10},grid:{color:'rgba(136,135,128,.06)'}}}}});
+  },200);
+  log(`Report built: ${all.length} sessions`,'ok');
+}
+
+async function genAI(){
+  const key=localStorage.getItem('gnss_qa_key')||'';
+  if(!key){alert('Enter your Anthropic API key in Settings first.');go('settings');return;}
+  const sel=sessions.filter(s=>s.selected);if(!sel.length)return;
+  const btn=document.getElementById('aiBtn');btn.disabled=true;btn.innerHTML='<span class="spinner"></span> Generating…';
+  const a=f=>avg(sel.map(s=>s[f]));
+  const data={sessions:sel.length,project:sel[0].project,dates:[...new Set(sel.map(s=>s.date))],
+    vehicles:[...new Set(sel.map(s=>s.vehicle).filter(Boolean))],
+    drms68_cm:(a('drms68')*100).toFixed(1),drms95_cm:(a('drms95')*100).toFixed(1),
+    stdh68_cm:(a('stdh68')*100).toFixed(1),stdh95_cm:(a('stdh95')*100).toFixed(1),
+    pdop68:a('pdop68').toFixed(2),pdop95:a('pdop95').toFixed(2),
+    fixed_int_pct:a('fixedInt').toFixed(1),noisy_pct:a('noisy').toFixed(1)};
+  try{
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',
+      headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01'},
+      body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:1000,
+        system:`You are a geospatial engineer writing a professional GNSS acquisition quality report. Write concise, technically precise customer-facing prose. This is a demo report with synthetic data. Never use bullet lists in prose sections.`,
+        messages:[{role:'user',content:`Update these report sections with professional prose. Return ONLY a JSON object with keys: intro, overview, gnss_health, acquisition_summary, lidar_track, lidar_shift, pose_graph. Each value is 2-3 sentences. Data: ${JSON.stringify(data)}`}]})});
+    const d=await r.json();if(d.error)throw new Error(d.error.message);
+    const txt=d.content.map(c=>c.text||'').join('');
+    const clean=txt.replace(/```json|```/g,'').trim();
+    const obj=JSON.parse(clean);
+    if(obj.intro)document.getElementById('s1-body').innerHTML=obj.intro.replace(/\n/g,'<br>');
+    if(obj.overview)document.getElementById('s2-body').innerHTML=obj.overview.replace(/\n/g,'<br>');
+    if(obj.gnss_health)document.getElementById('s31-body').innerHTML=obj.gnss_health.replace(/\n/g,'<br>');
+    if(obj.acquisition_summary)document.getElementById('s36-body').innerHTML=obj.acquisition_summary.replace(/\n/g,'<br>');
+    if(obj.lidar_track)document.getElementById('s41-body').innerHTML=obj.lidar_track.replace(/\n/g,'<br>');
+    if(obj.lidar_shift)document.getElementById('s42-body').innerHTML=obj.lidar_shift.replace(/\n/g,'<br>');
+    if(obj.pose_graph)document.getElementById('s43-body').innerHTML=obj.pose_graph.replace(/\n/g,'<br>');
+    log('AI narrative updated','ok');
+  }catch(e){log('AI failed: '+e.message,'err');alert('AI error: '+e.message);}
+  btn.disabled=false;btn.innerHTML='✦ Generate AI narrative';
+}
+
+function saveKey(){const k=document.getElementById('apiKey').value.trim();localStorage.setItem('gnss_qa_key',k);const el=document.getElementById('keyStatus');el.textContent=k?'Key saved.':'Cleared.';el.style.color=k?'var(--green)':'var(--txt3)';}
+function loadSettings(){const k=localStorage.getItem('gnss_qa_key');if(k&&document.getElementById('apiKey')){document.getElementById('apiKey').value=k;document.getElementById('keyStatus').textContent='Key loaded.';document.getElementById('keyStatus').style.color='var(--green)';}}
+
+// Synthetic sample data — no real session IDs, operators, vehicles, or projects
+function loadSample(){
+  document.getElementById('emailBox').value=`Success: session a1b2c3d4-0001-4000-8000-000000000001: PositionProcessing
+Session: a1b2c3d4-0001-4000-8000-000000000001 (100001)
+Projects: Sample DOT Project A
+Recording date: 05/16/2026
+Start time: 21:45
+End time: 22:39
+Frame: SIM.001
+Operator: Sample Operator
+Vehicle: Vehicle-01
+Last Component: PositionProcessing.SessionTrajectoryCalculator
+Run time: 05/20/2026 21:39:02
+Result: Success
+DRMS Percentile values 68% => 0.014 [m] / 95% => 0.092 [m] / 99% => 0.172 [m]
+StdH Percentile values 68% => 0.017 [m] / 95% => 0.108 [m] / 99% => 0.300 [m]
+PDOP Percentile values 68% => 1.958 / 95% => 3.476 / 99% => Infinity
+Distance to reference station, Percentile values 68% => 0.000 [km]/ 95% => 0.000 [km] / 99% => F3 [km]
+Status: Ambiguities fixed All => 65.495% / One direction => 14.986% / None => 19.519%
+Fixed integer: 70.182% (std: 0.01 - 0.15 [m])
+Status: Converged float / noisy fixed 28.893% (std: 0.05 - 0.40 [m])
+Status: Converged float 0.833% (std: 0.20 - 1.00 [m])
+Status: Converging 0.093% (std: 0.50 - 2.00 [m])
+Status: DGPS 0.000%
+Information: GNSS Constellations recorded in vehicle: GPS: True, Galileo: False, BeiDou: False, GLONASS: True
+GNSS Constellations recorded at station REF-01: GPS: True, Galileo: False, BeiDou: False, GLONASS: True
+GNSS Constellations recorded at station REF-04: GPS: True, Galileo: False, BeiDou: False, GLONASS: True
+0 recordings rejected due to excessive parallax, out of 996
+
+---
+
+Success: session a1b2c3d4-0002-4000-8000-000000000002: PositionProcessing
+Session: a1b2c3d4-0002-4000-8000-000000000002 (100002)
+Projects: Sample DOT Project B
+Recording date: 05/18/2026
+Start time: 15:24
+End time: 16:29
+Frame: SIM.001
+Operator: Sample Operator
+Vehicle: Vehicle-01
+Last Component: PositionProcessing.SessionTrajectoryCalculator
+Run time: 05/22/2026 03:25:39
+Result: Success
+DRMS Percentile values 68% => 0.008 [m] / 95% => 0.014 [m] / 99% => 0.022 [m]
+StdH Percentile values 68% => 0.012 [m] / 95% => 0.019 [m] / 99% => 0.026 [m]
+PDOP Percentile values 68% => 1.614 / 95% => 2.455 / 99% => Infinity
+Distance to reference station, Percentile values 68% => 0.000 [km]/ 95% => 0.000 [km] / 99% => F3 [km]
+Status: Ambiguities fixed All => 87.771% / One direction => 7.506% / None => 4.723%
+Fixed integer: 91.779% (std: 0.01 - 0.15 [m])
+Status: Converged float / noisy fixed 7.506% (std: 0.05 - 0.40 [m])
+Status: Converged float 0.715% (std: 0.20 - 1.00 [m])
+Status: Converging 0.000% (std: 0.50 - 2.00 [m])
+Status: DGPS 0.000%
+Information: GNSS Constellations recorded in vehicle: GPS: True, Galileo: False, BeiDou: False, GLONASS: True
+GNSS Constellations recorded at station REF-02: GPS: True, Galileo: False, BeiDou: False, GLONASS: True
+GNSS Constellations recorded at station REF-04: GPS: True, Galileo: False, BeiDou: False, GLONASS: True
+0 recordings rejected due to excessive parallax, out of 10772
+
+---
+
+Success: session a1b2c3d4-0003-4000-8000-000000000003: PositionProcessing
+Session: a1b2c3d4-0003-4000-8000-000000000003 (100003)
+Projects: Sample DOT Project C
+Recording date: 05/13/2026
+Start time: 14:26
+End time: 19:30
+Frame: SIM.001
+Operator: Sample Operator
+Vehicle: Vehicle-02
+Last Component: PositionProcessing.SessionTrajectoryCalculator
+Run time: 05/21/2026 23:56:46
+Result: Success
+DRMS Percentile values 68% => 0.013 [m] / 95% => 0.116 [m] / 99% => 0.333 [m]
+StdH Percentile values 68% => 0.017 [m] / 95% => 0.091 [m] / 99% => 0.222 [m]
+PDOP Percentile values 68% => 1.959 / 95% => 8.791 / 99% => Infinity
+Distance to reference station, Percentile values 68% => 0.000 [km]/ 95% => 0.000 [km] / 99% => F3 [km]
+Status: Ambiguities fixed All => 57.351% / One direction => 17.007% / None => 25.637%
+Fixed integer: 68.451% (std: 0.01 - 0.15 [m])
+Status: Converged float / noisy fixed 30.532% (std: 0.05 - 0.40 [m])
+Status: Converged float 1.007% (std: 0.20 - 1.00 [m])
+Status: Converging 0.006% (std: 0.50 - 2.00 [m])
+Status: DGPS 0.000%
+Information: GNSS Constellations recorded in vehicle: GPS: True, Galileo: False, BeiDou: False, GLONASS: True
+GNSS Constellations recorded at station REF-11: GPS: True, Galileo: False, BeiDou: False, GLONASS: True
+GNSS Constellations recorded at station REF-12: GPS: True, Galileo: False, BeiDou: False, GLONASS: True
+GNSS Constellations recorded at station REF-13: GPS: True, Galileo: False, BeiDou: False, GLONASS: True
+GNSS Constellations recorded at station REF-18: GPS: True, Galileo: False, BeiDou: False, GLONASS: False
+0 recordings rejected due to excessive parallax, out of 11141`;
+  log('Synthetic sample loaded — 3 demo sessions (Projects A, B, C)','info');
+}
+
+loadSettings();
+log('GNSS Acquisition Quality Pipeline ready. Load synthetic sample or paste emails → Parse → Run pipeline.','info');
+</script>
+</body>
+</html>
